@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         网盘链接与解压密码助手
 // @namespace    https://github.com/yjw8448/netdisk-link-helper
-// @version      3.2.1
+// @version      3.2.2
 // @description  全网提取网盘链接与二维码地址并自动配提取码；按资源站点自动记录/复用解压密码；划词识别、打开即带码、网盘页自动填写并提交；百度网盘会员身份/视频加速。整合网盘智能识别助手、网盘自动填写访问码、百度网盘会员青春版、链接直跳助手（中转页直达）。
 // @author       Open Source Contributors
 // @license      AGPL-3.0-or-later
@@ -20,7 +20,7 @@
   'use strict';
 
   const TAG = '[ndx]';
-  const SCRIPT_VERSION = '3.2.1';
+  const SCRIPT_VERSION = '3.2.2';
   const MAX_FINDINGS = 300;
 
   // 网盘站点自身不运行，避免在自己的分享页重复弹面板
@@ -581,7 +581,7 @@
   .ndx-root { position: fixed; right: 16px; bottom: 16px; z-index: 2147483646; display: flex; flex-direction: column; align-items: flex-end; gap: 8px; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif; }
   .ndx-panel { width: min(370px, calc(100vw - 32px)); max-height: min(62vh, 540px); display: flex; flex-direction: column; background: rgba(20, 20, 24, .95); color: #f3e9d2; border: 1px solid rgba(196, 157, 86, .55); border-radius: 14px; box-shadow: 0 12px 36px rgba(0, 0, 0, .45); overflow: hidden; backdrop-filter: blur(10px); }
   .ndx-panel[hidden] { display: none; }
-  .ndx-head { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-bottom: 1px solid rgba(196, 157, 86, .25); background: linear-gradient(180deg, rgba(243, 214, 155, .12), rgba(243, 214, 155, 0)); }
+  .ndx-head { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-bottom: 1px solid rgba(196, 157, 86, .25); background: linear-gradient(180deg, rgba(243, 214, 155, .12), rgba(243, 214, 155, 0)); cursor: move; user-select: none; }
   .ndx-title { flex: 1 1 auto; font-size: 13px; font-weight: 700; color: #f3d69b; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .ndx-btn { appearance: none; -webkit-appearance: none; border: 1px solid rgba(196, 157, 86, .55); background: rgba(196, 157, 86, .12); color: #f3d69b; font-size: 12px; padding: 4px 9px; border-radius: 7px; cursor: pointer; line-height: 1.2; font-family: inherit; white-space: nowrap; }
   .ndx-btn:hover { background: linear-gradient(135deg, #f3d69b, #c49d56); color: #1a1a1a; border-color: transparent; }
@@ -593,8 +593,9 @@
   .ndx-code { font-size: 11px; font-weight: 700; padding: 2px 7px; border-radius: 999px; background: rgba(243, 214, 155, .14); color: #f3d69b; border: 1px dashed rgba(243, 214, 155, .5); white-space: nowrap; }
   .ndx-actions { margin-left: auto; display: flex; gap: 6px; }
   .ndx-url { font-size: 12px; line-height: 1.45; color: #e8dcc4; word-break: break-all; user-select: text; cursor: text; }
-  .ndx-pill { display: flex; align-items: center; gap: 7px; padding: 8px 14px; border-radius: 999px; background: linear-gradient(135deg, #f3d69b, #c49d56); color: #1a1a1a; font-size: 13px; font-weight: 700; cursor: pointer; box-shadow: 0 6px 20px rgba(196, 157, 86, .4); user-select: none; border: 1px solid #dfb774; }
+  .ndx-pill { display: flex; align-items: center; gap: 7px; padding: 8px 14px; border-radius: 999px; background: linear-gradient(135deg, #f3d69b, #c49d56); color: #1a1a1a; font-size: 13px; font-weight: 700; cursor: grab; box-shadow: 0 6px 20px rgba(196, 157, 86, .4); user-select: none; border: 1px solid #dfb774; }
   .ndx-pill:hover { filter: brightness(1.06); }
+  .ndx-pill:active { cursor: grabbing; }
   .ndx-count { background: rgba(20, 20, 20, .85); color: #f3d69b; font-size: 11px; min-width: 18px; text-align: center; padding: 1px 5px; border-radius: 999px; }
   .ndx-toast { position: fixed; left: 50%; top: 36%; transform: translate(-50%, -50%); background: rgba(20, 20, 20, .94); color: #f3d69b; font-size: 14px; font-weight: 600; padding: 11px 26px; border-radius: 10px; border: 1px solid #c49d56; box-shadow: 0 4px 24px rgba(196, 157, 86, .5); pointer-events: none; opacity: 0; z-index: 2147483647; white-space: nowrap; max-width: 86vw; overflow: hidden; text-overflow: ellipsis; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif; }
   .ndx-toast.show { animation: ndxFade 1.8s ease forwards; }
@@ -617,6 +618,9 @@
   .ndx-set-row input[type=checkbox] { width: 16px; height: 16px; accent-color: #c49d56; cursor: pointer; margin: 0; }
   .ndx-set-input { width: 130px; box-sizing: border-box; background: rgba(255, 255, 255, .06); color: #f3e9d2; border: 1px solid rgba(196, 157, 86, .35); border-radius: 7px; padding: 5px 8px; font-size: 13px; outline: none; font-family: inherit; text-align: center; cursor: text; }
   .ndx-set-input:focus { border-color: rgba(196, 157, 86, .8); }
+  .ndx-set-row input[type=range] { width: 130px; accent-color: #c49d56; cursor: pointer; }
+  .ndx-op-wrap { display: inline-flex; align-items: center; gap: 8px; }
+  .ndx-op-val { font-variant-numeric: tabular-nums; color: #f3d69b; min-width: 38px; text-align: right; }
   .ndx-unzip { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; max-width: min(370px, calc(100vw - 32px)); padding: 6px 10px; border-radius: 999px; background: rgba(20, 20, 24, .95); border: 1px solid rgba(196, 157, 86, .55); color: #f3e9d2; font-size: 12px; box-shadow: 0 6px 18px rgba(0, 0, 0, .35); user-select: none; }
   .ndx-unzip[hidden] { display: none !important; }
   .ndx-unzip-pass { color: #f3d69b; font-weight: 700; cursor: pointer; word-break: break-all; user-select: text; }
@@ -735,7 +739,9 @@
     });
 
     mountHost(host);
-    ui = { host: host, shadow: shadow, panel: panel, list: list, title: title, copyAll: copyAll, pill: pill, count: count, toast: toast, unzipBar: unzipBar };
+    ui = { host: host, shadow: shadow, root: root, panel: panel, list: list, title: title, copyAll: copyAll, pill: pill, count: count, toast: toast, unzipBar: unzipBar };
+    applyUiAppearance(root);
+    initPanelDrag(root, [head, pill]);
     updateUnzipChip();
     return ui;
   }
@@ -902,6 +908,61 @@
     const u = ensureUnzipUi();
     renderUnzipUi();
     u.mask.hidden = false;
+  }
+
+  const PANEL_POS_KEY = 'ndx_panel_pos';
+  function applyUiAppearance(root) {
+    if (!root) return;
+    const op = Number(getSetting('panelOpacity'));
+    root.style.opacity = (op >= 20 && op <= 100 ? op : 100) / 100;
+    const pos = gmGet(PANEL_POS_KEY, null);
+    if (pos && Number.isFinite(pos.right) && Number.isFinite(pos.bottom)) {
+      root.style.right = Math.max(0, Math.min(pos.right, window.innerWidth - 40)) + 'px';
+      root.style.bottom = Math.max(0, Math.min(pos.bottom, window.innerHeight - 40)) + 'px';
+    }
+  }
+  function resetPanelPosition() {
+    gmSet(PANEL_POS_KEY, null);
+    const u = ensureUi();
+    u.root.style.right = '';
+    u.root.style.bottom = '';
+    try { showToast('面板位置已复位'); } catch (e) {}
+  }
+  function initPanelDrag(root, handles) {
+    let dragging = false, moved = false, sx = 0, sy = 0, sr = 0, sb = 0, nr = 0, nb = 0;
+    function down(e) {
+      if (e.button != null && e.button !== 0) return;
+      if (e.target && e.target.closest && e.target.closest('button')) return;
+      dragging = true; moved = false;
+      sx = e.clientX; sy = e.clientY;
+      const cs = getComputedStyle(root);
+      sr = parseFloat(cs.right) || 0;
+      sb = parseFloat(cs.bottom) || 0;
+      nr = sr; nb = sb;
+      try { e.currentTarget.setPointerCapture(e.pointerId); } catch (err) {}
+    }
+    function move(e) {
+      if (!dragging) return;
+      const dx = e.clientX - sx, dy = e.clientY - sy;
+      if (Math.abs(dx) > 2 || Math.abs(dy) > 2) moved = true;
+      nr = Math.max(0, Math.min(sr - dx, window.innerWidth - 40));
+      nb = Math.max(0, Math.min(sb - dy, window.innerHeight - 40));
+      root.style.right = nr + 'px';
+      root.style.bottom = nb + 'px';
+    }
+    function up(e) {
+      if (!dragging) return;
+      dragging = false;
+      try { e.currentTarget.releasePointerCapture(e.pointerId); } catch (err) {}
+      if (moved) gmSet(PANEL_POS_KEY, { right: nr, bottom: nb });
+    }
+    handles.forEach(function (h) {
+      if (!h) return;
+      h.addEventListener('pointerdown', down);
+      h.addEventListener('pointermove', move);
+      h.addEventListener('pointerup', up);
+      h.addEventListener('pointercancel', up);
+    });
   }
 
   function togglePanel() {
@@ -1888,6 +1949,7 @@
 
   const SETTING_DEFS = {
     panelDefaultOpen: ['ndx_setting_panel_default_open', false],
+    panelOpacity: ['ndx_setting_panel_opacity', 100],
     autoSubmit: ['ndx_setting_auto_submit', true],
     activeOpen: ['ndx_setting_active_open', true],
     timerOpen: ['ndx_setting_timer_open', false],
@@ -2009,6 +2071,26 @@
 
     addGroup('网盘链接与提取码');
     addToggle('panelDefaultOpen', '网盘链接面板默认展开');
+    const opacityRow = el('label', 'ndx-set-row');
+    opacityRow.appendChild(el('span', null, '面板透明度'));
+    const opWrap = el('span', 'ndx-op-wrap');
+    const opInput = document.createElement('input');
+    opInput.type = 'range';
+    opInput.min = '20';
+    opInput.max = '100';
+    opInput.step = '5';
+    const opVal = el('span', 'ndx-op-val', '100%');
+    opWrap.appendChild(opInput);
+    opWrap.appendChild(opVal);
+    opacityRow.appendChild(opWrap);
+    body.appendChild(opacityRow);
+    opInput.addEventListener('input', function () { opVal.textContent = opInput.value + '%'; });
+    const posRow = el('div', 'ndx-set-row');
+    posRow.appendChild(el('span', null, '面板位置（拖动标题栏或悬浮条）'));
+    const btnResetPos = el('button', 'ndx-btn', '复位');
+    btnResetPos.type = 'button';
+    posRow.appendChild(btnResetPos);
+    body.appendChild(posRow);
     addToggle('autoSubmit', '填写密码后自动提交');
     addToggle('activeOpen', '前台打开网盘标签页');
     addToggle('timerOpen', '倒计时结束自动打开');
@@ -2092,6 +2174,7 @@
       if (e.target === mask || e.target === btnClose) { mask.hidden = true; return; }
       if (e.target === btnAbout) { mask.hidden = true; openAboutModal(); return; }
       if (e.target === btnManage) { openUnzipModal(); return; }
+      if (e.target === btnResetPos) { resetPanelPosition(); return; }
       if (e.target === btnResetSel) { resetSuccessTimes(); return; }
       if (e.target === btnResetJump) { resetJumpStat(); return; }
       if (e.target === btnClearUnzip) {
@@ -2107,6 +2190,8 @@
         Object.keys(cb).forEach(function (k) { setSetting(k, cb[k].checked); });
         setSetting('hotkey', hk);
         setSetting('timer', sec * 1000);
+        setSetting('panelOpacity', Number(opInput.value));
+        applyUiAppearance(ui && ui.root);
         if (!!getSetting('panelDefaultOpen') !== oldPanelDefault) {
           userToggled = false;
           scheduleRender();
@@ -2117,7 +2202,7 @@
     });
 
     mountHost(host);
-    setUi = { host: host, shadow: shadow, mask: mask, cb: cb, keyInput: keyInput, timerInput: timerInput };
+    setUi = { host: host, shadow: shadow, mask: mask, cb: cb, keyInput: keyInput, timerInput: timerInput, opInput: opInput, opVal: opVal };
     return setUi;
   }
 
@@ -2127,6 +2212,8 @@
     Object.keys(u.cb).forEach(function (k) { u.cb[k].checked = !!c[k]; });
     u.keyInput.value = c.hotkey;
     u.timerInput.value = Math.round((Number(c.timer) || 5000) / 1000);
+    u.opInput.value = Math.round(Number(c.panelOpacity) || 100);
+    u.opVal.textContent = u.opInput.value + '%';
     u.mask.hidden = false;
   }
 
@@ -2154,7 +2241,8 @@
       '<li>扫描正文 / 链接 / data-* / 剪贴板属性中的网盘链接，识别 20+ 家网盘</li>',
       '<li>混淆域名还原：<code>盘.度.com</code>、<code>pan 点 baidu 点 com</code></li>',
       '<li>二维码离线解码（canvas / img，含反色），二维码旁生成可复制链接框</li>',
-      '<li>SPA 内部跳转自动重扫；划词识别、F1 识别框、剪贴板读取</li></ul>',
+      '<li>SPA 内部跳转自动重扫；划词识别、F1 识别框、剪贴板读取</li>',
+      '<li>面板可拖拽（标题栏 / 悬浮条），透明度可调，位置与透明度自动保存</li></ul>',
       '<h4>🔑 提取码 & 解压密码</h4><ul>',
       '<li>提取码就近配对，打开链接自动拼 <code>?pwd=码#码</code></li>',
       '<li>网盘分享页自动填写并提交（20 家 host 规则），记忆回填</li>',
