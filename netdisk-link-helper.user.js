@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         网盘链接与解压密码助手
 // @namespace    https://github.com/yjw8448/netdisk-link-helper
-// @version      3.2.0
+// @version      3.2.1
 // @description  全网提取网盘链接与二维码地址并自动配提取码；按资源站点自动记录/复用解压密码；划词识别、打开即带码、网盘页自动填写并提交；百度网盘会员身份/视频加速。整合网盘智能识别助手、网盘自动填写访问码、百度网盘会员青春版、链接直跳助手（中转页直达）。
 // @author       Open Source Contributors
 // @license      AGPL-3.0-or-later
@@ -20,7 +20,7 @@
   'use strict';
 
   const TAG = '[ndx]';
-  const SCRIPT_VERSION = '3.2.0';
+  const SCRIPT_VERSION = '3.2.1';
   const MAX_FINDINGS = 300;
 
   // 网盘站点自身不运行，避免在自己的分享页重复弹面板
@@ -980,7 +980,7 @@
       return;
     }
     u.pill.hidden = false;
-    if (!userToggled) u.panel.hidden = false;
+    if (!userToggled) u.panel.hidden = !getSetting('panelDefaultOpen');
     u.count.textContent = String(items.length);
     u.title.textContent = '☁️ 网盘链接 ' + items.length + ' 个';
     u.copyAll.style.display = items.length >= 2 ? '' : 'none';
@@ -1887,6 +1887,7 @@
   /* ------------------------------ 设置 / 菜单 / 识别次数 ------------------------------ */
 
   const SETTING_DEFS = {
+    panelDefaultOpen: ['ndx_setting_panel_default_open', false],
     autoSubmit: ['ndx_setting_auto_submit', true],
     activeOpen: ['ndx_setting_active_open', true],
     timerOpen: ['ndx_setting_timer_open', false],
@@ -2007,6 +2008,7 @@
     }
 
     addGroup('网盘链接与提取码');
+    addToggle('panelDefaultOpen', '网盘链接面板默认展开');
     addToggle('autoSubmit', '填写密码后自动提交');
     addToggle('activeOpen', '前台打开网盘标签页');
     addToggle('timerOpen', '倒计时结束自动打开');
@@ -2097,6 +2099,7 @@
         return;
       }
       if (e.target === btnSave) {
+        const oldPanelDefault = !!getSetting('panelDefaultOpen');
         let hk = String(keyInput.value || '').trim();
         if (!hk) hk = 'F1';
         let sec = Number(timerInput.value);
@@ -2104,6 +2107,10 @@
         Object.keys(cb).forEach(function (k) { setSetting(k, cb[k].checked); });
         setSetting('hotkey', hk);
         setSetting('timer', sec * 1000);
+        if (!!getSetting('panelDefaultOpen') !== oldPanelDefault) {
+          userToggled = false;
+          scheduleRender();
+        }
         mask.hidden = true;
         try { showToast('设置已保存'); } catch (err) {}
       }
