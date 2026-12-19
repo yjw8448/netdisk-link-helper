@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         网盘链接与解压密码助手
 // @namespace    https://github.com/yjw8448/netdisk-link-helper
-// @version      3.2.2
+// @version      3.2.3
 // @description  全网提取网盘链接与二维码地址并自动配提取码；按资源站点自动记录/复用解压密码；划词识别、打开即带码、网盘页自动填写并提交；百度网盘会员身份/视频加速。整合网盘智能识别助手、网盘自动填写访问码、百度网盘会员青春版、链接直跳助手（中转页直达）。
 // @author       Open Source Contributors
 // @license      AGPL-3.0-or-later
@@ -20,7 +20,7 @@
   'use strict';
 
   const TAG = '[ndx]';
-  const SCRIPT_VERSION = '3.2.2';
+  const SCRIPT_VERSION = '3.2.3';
   const MAX_FINDINGS = 300;
 
   // 网盘站点自身不运行，避免在自己的分享页重复弹面板
@@ -1184,12 +1184,61 @@
     if (item) addInlineQrBox(img, item);
   }
 
+  // 把页面上的纯文本网盘链接变成可点击链接（归一化后等长时才可直接映射位置）
+  function findLinkSpans(text) {
+    const str = fixObfuscatedText(text).replace(/[点點]/g, '.').replace(/\s*\.\s*/g, '.');
+    if (str.length !== text.length) return [];
+    const out = [];
+    const re = new RegExp(CANDIDATE_RE.source, 'g');
+    let m;
+    while ((m = re.exec(str))) {
+      const res = resolveCandidate(m[0], 0);
+      if (res) out.push({ start: m.index, end: m.index + m[0].length, url: res.url });
+    }
+    return out;
+  }
+
+  function linkifyTextNode(tn, text) {
+    const spans = findLinkSpans(text);
+    if (!spans.length) return;
+    const parent = tn.parentNode;
+    if (!parent || !parent.replaceChild) return;
+    const frag = document.createDocumentFragment();
+    let pos = 0;
+    for (let i = 0; i < spans.length; i++) {
+      const s = spans[i];
+      if (s.start < pos) continue;
+      if (s.start > pos) frag.appendChild(document.createTextNode(text.slice(pos, s.start)));
+      const a = document.createElement('a');
+      a.setAttribute('data-ndx', 'linkify');
+      a.setAttribute('data-url', s.url);
+      a.className = 'ndx-textlink';
+      a.textContent = text.slice(s.start, s.end);
+      a.title = '点击打开（自动带提取码）';
+      a.style.cssText = 'color:#0b62c4;text-decoration:underline;cursor:pointer;';
+      frag.appendChild(a);
+      pos = s.end;
+    }
+    if (pos < text.length) frag.appendChild(document.createTextNode(text.slice(pos)));
+    parent.replaceChild(frag, tn);
+  }
+
+  function unlinkifyAll() {
+    const arr = document.querySelectorAll('a[data-ndx="linkify"]');
+    for (let i = 0; i < arr.length; i++) {
+      const a = arr[i];
+      if (!a.parentNode) continue;
+      a.parentNode.replaceChild(document.createTextNode(a.textContent || ''), a);
+    }
+  }
+
   const SKIP_TEXT_PARENT = /^(?:SCRIPT|STYLE|NOSCRIPT|TEMPLATE)$/;
 
   function scanTextNode(tn) {
     if (!tn || tn.nodeType !== 3) return;
     const parent = tn.parentElement;
     if (!parent || SKIP_TEXT_PARENT.test(parent.tagName)) return;
+    if (parent.closest && parent.closest('a[href], [data-ndx]')) return;
     const text = tn.nodeValue;
     if (!text || text.length < 4) return;
     if (getSetting('unzipRecord')) rememberUnzip(text, location.href);
@@ -1198,6 +1247,7 @@
     lastText.set(tn, text);
     const links = findLinksInText(text, 0);
     for (let i = 0; i < links.length; i++) addFinding(links[i].url, links[i].provider, parent);
+    if (getSetting('textLinkify')) linkifyTextNode(tn, text);
   }
 
   function scanElement(root) {
@@ -1224,9 +1274,11 @@
       root.querySelectorAll('canvas').forEach(maybeDecodeQr);
     }
 
+    const texts = [];
     const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
     let n;
-    while ((n = walker.nextNode())) scanTextNode(n);
+    while ((n = walker.nextNode())) texts.push(n);
+    for (let i = 0; i < texts.length; i++) scanTextNode(texts[i]);
   }
 
   function scanDocument() {
@@ -1692,6 +1744,23 @@
       openUrl(buildOpenUrl(item.url, item.code));
     }, true);
   }
+
+  function initTextLinkClick() {
+    document.addEventListener('click', function (e) {
+      if (!getSetting('textLinkify')) return;
+      if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+      const a = e.target && e.target.closest ? e.target.closest('a[data-ndx="linkify"]') : null;
+      if (!a) return;
+      const url = a.getAttribute('data-url');
+      if (!url) return;
+      e.preventDefault();
+      e.stopPropagation();
+      const item = findings.get(url);
+      const code = (item && item.code) || pwdFromUrl(url);
+      if (code) rememberCode(url, code);
+      openUrl(buildOpenUrl(url, code));
+    }, true);
+  }
   /* ------------------------------ 百度网盘会员青春版（身份 / 视频加速） ------------------------------ */
 
   const BAIDU_VIP = {
@@ -1950,6 +2019,7 @@
   const SETTING_DEFS = {
     panelDefaultOpen: ['ndx_setting_panel_default_open', false],
     panelOpacity: ['ndx_setting_panel_opacity', 100],
+    textLinkify: ['ndx_setting_text_linkify', true],
     autoSubmit: ['ndx_setting_auto_submit', true],
     activeOpen: ['ndx_setting_active_open', true],
     timerOpen: ['ndx_setting_timer_open', false],
@@ -2071,6 +2141,7 @@
 
     addGroup('网盘链接与提取码');
     addToggle('panelDefaultOpen', '网盘链接面板默认展开');
+    addToggle('textLinkify', '文本网盘链接转为可点击');
     const opacityRow = el('label', 'ndx-set-row');
     opacityRow.appendChild(el('span', null, '面板透明度'));
     const opWrap = el('span', 'ndx-op-wrap');
@@ -2183,6 +2254,7 @@
       }
       if (e.target === btnSave) {
         const oldPanelDefault = !!getSetting('panelDefaultOpen');
+        const oldLinkify = !!getSetting('textLinkify');
         let hk = String(keyInput.value || '').trim();
         if (!hk) hk = 'F1';
         let sec = Number(timerInput.value);
@@ -2195,6 +2267,14 @@
         if (!!getSetting('panelDefaultOpen') !== oldPanelDefault) {
           userToggled = false;
           scheduleRender();
+        }
+        if (!!getSetting('textLinkify') !== oldLinkify) {
+          if (getSetting('textLinkify')) {
+            lastText = new WeakMap();
+            try { scanDocument(); } catch (err) {}
+          } else {
+            unlinkifyAll();
+          }
         }
         mask.hidden = true;
         try { showToast('设置已保存'); } catch (err) {}
@@ -2242,7 +2322,8 @@
       '<li>混淆域名还原：<code>盘.度.com</code>、<code>pan 点 baidu 点 com</code></li>',
       '<li>二维码离线解码（canvas / img，含反色），二维码旁生成可复制链接框</li>',
       '<li>SPA 内部跳转自动重扫；划词识别、F1 识别框、剪贴板读取</li>',
-      '<li>面板可拖拽（标题栏 / 悬浮条），透明度可调，位置与透明度自动保存</li></ul>',
+      '<li>面板可拖拽（标题栏 / 悬浮条），透明度可调，位置与透明度自动保存</li>',
+      '<li>页面纯文本网盘链接转为可点击链接，点击自动带提取码</li></ul>',
       '<h4>🔑 提取码 & 解压密码</h4><ul>',
       '<li>提取码就近配对，打开链接自动拼 <code>?pwd=码#码</code></li>',
       '<li>网盘分享页自动填写并提交（20 家 host 规则），记忆回填</li>',
@@ -3262,6 +3343,7 @@
       try { initUnzipAutofill(); } catch (e) {}
     }
     try { initClickEnrich(); } catch (e) {}
+    try { initTextLinkClick(); } catch (e) {}
     try { scanLocationForLinks(); } catch (e) {}
     try { initSpaWatch(); } catch (e) {}
     if (document.readyState === 'loading') {
