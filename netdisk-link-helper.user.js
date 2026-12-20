@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         网盘链接与解压密码助手
 // @namespace    https://github.com/yjw8448/netdisk-link-helper
-// @version      3.2.3
+// @version      3.2.4
 // @description  全网提取网盘链接与二维码地址并自动配提取码；按资源站点自动记录/复用解压密码；划词识别、打开即带码、网盘页自动填写并提交；百度网盘会员身份/视频加速。整合网盘智能识别助手、网盘自动填写访问码、百度网盘会员青春版、链接直跳助手（中转页直达）。
 // @author       Open Source Contributors
 // @license      AGPL-3.0-or-later
@@ -20,7 +20,7 @@
   'use strict';
 
   const TAG = '[ndx]';
-  const SCRIPT_VERSION = '3.2.3';
+  const SCRIPT_VERSION = '3.2.4';
   const MAX_FINDINGS = 300;
 
   // 网盘站点自身不运行，避免在自己的分享页重复弹面板
@@ -1736,12 +1736,17 @@
       if (!href || /^javascript:/i.test(href)) return;
       const ls = findLinksInText(href, 0);
       if (!ls.length) return;
-      const item = findings.get(ls[0].url);
-      if (!item || !item.code || /[?&](?:pwd|p|password|passcode)=/i.test(item.url)) return;
+      const target = ls[0].url;
+      const item = findings.get(target);
+      const code = (item && item.code) || pwdFromUrl(target) || '';
+      // 混淆域名 / 裸域名 href（如 pan点baidu点com/s/xxx）浏览器会当相对路径跳错，必须接管
+      const obfuscatedHref = !/^https?:\/\//i.test(href.trim());
+      if (/[?&](?:pwd|p|password|passcode)=/i.test(target) && !obfuscatedHref) return;
+      if (!code && !obfuscatedHref) return;
       e.preventDefault();
       e.stopPropagation();
-      rememberCode(item.url, item.code);
-      openUrl(buildOpenUrl(item.url, item.code));
+      if (code) rememberCode(target, code);
+      openUrl(buildOpenUrl(target, code));
     }, true);
   }
 
