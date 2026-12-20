@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         网盘链接与解压密码助手
 // @namespace    https://github.com/yjw8448/netdisk-link-helper
-// @version      3.2.4
+// @version      3.2.5
 // @description  全网提取网盘链接与二维码地址并自动配提取码；按资源站点自动记录/复用解压密码；划词识别、打开即带码、网盘页自动填写并提交；百度网盘会员身份/视频加速。整合网盘智能识别助手、网盘自动填写访问码、百度网盘会员青春版、链接直跳助手（中转页直达）。
 // @author       Open Source Contributors
 // @license      AGPL-3.0-or-later
@@ -20,7 +20,7 @@
   'use strict';
 
   const TAG = '[ndx]';
-  const SCRIPT_VERSION = '3.2.4';
+  const SCRIPT_VERSION = '3.2.5';
   const MAX_FINDINGS = 300;
 
   // 网盘站点自身不运行，避免在自己的分享页重复弹面板
@@ -361,11 +361,59 @@
     return String(s || '').replace(OBFUSCATED_HOST_RE, 'pan.baidu.com');
   }
 
+  // 归一化中文「点」混淆：
+  //   · 连续 2 个及以上「点/點」（中间可夹空白）= 插入式分隔符，删除后拼接（pa点点n -> pan）
+  //   · 单个「点/點」= 点号（pan 点 baidu 点 com -> pan.baidu.com）
+  // 返回 { text, map }，map[i] 为归一化后第 i 个字符在原文中的下标，供非等长文本链接映射使用。
+  function normalizeDots(s) {
+    const src = String(s || '');
+    let out = '';
+    const map = [];
+    function trimTail() {
+      while (out.length && /\s/.test(out[out.length - 1])) { out = out.slice(0, -1); map.pop(); }
+    }
+    let i = 0;
+    while (i < src.length) {
+      const ch = src[i];
+      if (ch === '点' || ch === '點') {
+        let count = 0, j = i, end = i;
+        while (j < src.length) {
+          if (src[j] === '点' || src[j] === '點') { count++; end = j + 1; j++; continue; }
+          if (/\s/.test(src[j])) {
+            let k = j;
+            while (k < src.length && /\s/.test(src[k])) k++;
+            if (k < src.length && (src[k] === '点' || src[k] === '點')) { j = k; continue; }
+          }
+          break;
+        }
+        trimTail();
+        if (count >= 2) {
+          i = end;
+          while (i < src.length && /\s/.test(src[i])) i++;
+          continue;
+        }
+        out += '.'; map.push(i);
+        i = end;
+        while (i < src.length && /\s/.test(src[i])) i++;
+        continue;
+      }
+      if (ch === '.' || ch === '。') {
+        trimTail();
+        out += '.'; map.push(i);
+        i++;
+        while (i < src.length && /\s/.test(src[i])) i++;
+        continue;
+      }
+      out += ch; map.push(i); i++;
+    }
+    return { text: out, map: map };
+  }
+
   function findLinksInText(text, depth) {
     depth = depth || 0;
     const out = [];
     if (!text || depth > 2) return out;
-    const str = fixObfuscatedText(text).replace(/[点點]/g, '.').replace(/\s*\.\s*/g, '.');
+    const str = fixObfuscatedText(normalizeDots(text).text);
     const seen = new Set();
     const re = new RegExp(CANDIDATE_RE.source, 'g');
     let m;
@@ -1184,16 +1232,21 @@
     if (item) addInlineQrBox(img, item);
   }
 
-  // 把页面上的纯文本网盘链接变成可点击链接（归一化后等长时才可直接映射位置）
+  // 把页面上的纯文本网盘链接变成可点击链接（用 map 映射回原文位置，支持「点点」被删除的非等长情况）
   function findLinkSpans(text) {
-    const str = fixObfuscatedText(text).replace(/[点點]/g, '.').replace(/\s*\.\s*/g, '.');
-    if (str.length !== text.length) return [];
+    const norm = normalizeDots(text);
+    const str = fixObfuscatedText(norm.text);
+    if (str.length !== norm.text.length) return [];
     const out = [];
     const re = new RegExp(CANDIDATE_RE.source, 'g');
     let m;
     while ((m = re.exec(str))) {
       const res = resolveCandidate(m[0], 0);
-      if (res) out.push({ start: m.index, end: m.index + m[0].length, url: res.url });
+      if (!res) continue;
+      const start = norm.map[m.index];
+      const lastMap = norm.map[m.index + m[0].length - 1];
+      if (start == null || lastMap == null) continue;
+      out.push({ start: start, end: lastMap + 1, url: res.url });
     }
     return out;
   }
@@ -1450,8 +1503,8 @@
   function normalizeSnippetText(text) {
     let t = String(text || '').replace(/\u200B/g, '');
     try { t = decodeURIComponent(t); } catch (e) {}
-    t = t.replace(/[点點]/g, '.').replace(/\s*\.\s*/g, '.').replace(/lanzous/g, 'lanzouw');
-    return fixObfuscatedText(t);
+    t = fixObfuscatedText(normalizeDots(t).text).replace(/lanzous/g, 'lanzouw');
+    return t;
   }
 
   function extractSnippetCode(text, url) {
@@ -2324,7 +2377,7 @@
       '<div>版本 <b>' + SCRIPT_VERSION + '</b> · 开源整合版 · 适用于所有网页</div>',
       '<h4>🔗 网盘链接提取</h4><ul>',
       '<li>扫描正文 / 链接 / data-* / 剪贴板属性中的网盘链接，识别 20+ 家网盘</li>',
-      '<li>混淆域名还原：<code>盘.度.com</code>、<code>pan 点 baidu 点 com</code></li>',
+      '<li>混淆域名还原：<code>盘.度.com</code>、<code>pan 点 baidu 点 com</code>、<code>pa点点n.baid点点u.com</code></li>',
       '<li>二维码离线解码（canvas / img，含反色），二维码旁生成可复制链接框</li>',
       '<li>SPA 内部跳转自动重扫；划词识别、F1 识别框、剪贴板读取</li>',
       '<li>面板可拖拽（标题栏 / 悬浮条），透明度可调，位置与透明度自动保存</li>',
