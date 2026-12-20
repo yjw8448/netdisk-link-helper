@@ -1,11 +1,9 @@
 // ==UserScript==
 // @name         网盘链接与解压密码助手
-// @namespace    https://github.com/yjw8448/netdisk-link-helper
-// @version      3.2.5
+// @namespace    https://github.com/yjw-workbuddy/netdisk-link-extractor
+// @version      3.2.6
 // @description  全网提取网盘链接与二维码地址并自动配提取码；按资源站点自动记录/复用解压密码；划词识别、打开即带码、网盘页自动填写并提交；百度网盘会员身份/视频加速。整合网盘智能识别助手、网盘自动填写访问码、百度网盘会员青春版、链接直跳助手（中转页直达）。
-// @author       Open Source Contributors
-// @license      AGPL-3.0-or-later
-// @homepage     https://github.com/yjw8448/netdisk-link-helper
+// @author       yjw
 // @match        *://*/*
 // @grant        GM_getValue
 // @grant        GM_setValue
@@ -1277,7 +1275,15 @@
   }
 
   function unlinkifyAll() {
-    const arr = document.querySelectorAll('a[data-ndx="linkify"]');
+    const arr = [];
+    function collect(root) {
+      if (!root || !root.querySelectorAll) return;
+      const found = root.querySelectorAll('a[data-ndx="linkify"]');
+      for (let i = 0; i < found.length; i++) arr.push(found[i]);
+      const all = root.querySelectorAll('*');
+      for (let i = 0; i < all.length; i++) if (all[i].shadowRoot) collect(all[i].shadowRoot);
+    }
+    collect(document);
     for (let i = 0; i < arr.length; i++) {
       const a = arr[i];
       if (!a.parentNode) continue;
@@ -1304,7 +1310,7 @@
   }
 
   function scanElement(root) {
-    if (!root || root.nodeType !== 1) return;
+    if (!root || (root.nodeType !== 1 && root.nodeType !== 11)) return;
     if (root.getAttribute && root.getAttribute('data-ndx')) return;
     if (root.closest && root.closest('[data-ndx]')) return;
 
@@ -1332,6 +1338,22 @@
     let n;
     while ((n = walker.nextNode())) texts.push(n);
     for (let i = 0; i < texts.length; i++) scanTextNode(texts[i]);
+    // 穿透 Web Component / Shadow DOM：B站评论区 <bili-comments> 等内容都在 shadowRoot 里
+    scanShadowRoots(root);
+  }
+
+  const shadowSeen = new WeakSet();
+  function scanShadowRoots(root) {
+    if (!root || !root.querySelectorAll) return;
+    let hosts;
+    try { hosts = root.querySelectorAll('*'); } catch (e) { return; }
+    for (let i = 0; i < hosts.length; i++) {
+      const h = hosts[i];
+      if (!h.shadowRoot || shadowSeen.has(h.shadowRoot)) continue;
+      shadowSeen.add(h.shadowRoot);
+      observeShadow(h.shadowRoot);
+      scanElement(h.shadowRoot);
+    }
   }
 
   function scanDocument() {
@@ -1371,38 +1393,53 @@
     flushTimer = setTimeout(flushPending, 350);
   }
 
+  const OBS_ATTRS = ['href', 'src', 'value', 'onclick', 'data-src', 'data-original', 'data-lazy-src', 'data-link', 'data-url', 'data-href', 'data-share-url', 'data-shareurl', 'data-download-url', 'data-download-code', 'data-feedback-url', 'data-clipboard-text', 'data-clipboard', 'data-copy', 'data-copy-text'];
+
+  function handleMutations(mutations) {
+    for (let i = 0; i < mutations.length; i++) {
+      const m = mutations[i];
+      if (m.type === 'childList') {
+        for (let j = 0; j < m.addedNodes.length; j++) {
+          const n = m.addedNodes[j];
+          if (n.nodeType === 1 || n.nodeType === 3) enqueue(n);
+          // 新增元素可能自带 shadowRoot（Web Component），需穿透扫描
+          if (n.nodeType === 1 && n.shadowRoot) scanShadowRoots(n.parentNode || document);
+        }
+        if (m.removedNodes && m.removedNodes.length) pruneStaleFindings();
+      } else if (m.type === 'characterData') {
+        enqueue(m.target);
+      } else if (m.type === 'attributes') {
+        const t = m.target;
+        if (!t || t.nodeType !== 1) continue;
+        if (t.getAttribute && t.getAttribute('data-ndx')) continue;
+        if (m.attributeName === 'src' || m.attributeName === 'data-src' || m.attributeName === 'data-original') {
+          if (t.tagName === 'IMG') enqueue(t);
+        } else {
+          enqueue(t);
+        }
+      }
+    }
+  }
+
+  function observeShadow(shadow) {
+    if (!shadow || shadow.__ndxObserved) return;
+    shadow.__ndxObserved = true;
+    try {
+      const mo = new MutationObserver(handleMutations);
+      mo.observe(shadow, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: OBS_ATTRS });
+    } catch (e) {}
+  }
+
   function startObserver() {
     if (started || !document.documentElement) return;
     started = true;
-    const mo = new MutationObserver(function (mutations) {
-      for (let i = 0; i < mutations.length; i++) {
-        const m = mutations[i];
-        if (m.type === 'childList') {
-          for (let j = 0; j < m.addedNodes.length; j++) {
-            const n = m.addedNodes[j];
-            if (n.nodeType === 1 || n.nodeType === 3) enqueue(n);
-          }
-          if (m.removedNodes && m.removedNodes.length) pruneStaleFindings();
-        } else if (m.type === 'characterData') {
-          enqueue(m.target);
-        } else if (m.type === 'attributes') {
-          const t = m.target;
-          if (!t || t.nodeType !== 1) continue;
-          if (t.getAttribute && t.getAttribute('data-ndx')) continue;
-          if (m.attributeName === 'src' || m.attributeName === 'data-src' || m.attributeName === 'data-original') {
-            if (t.tagName === 'IMG') enqueue(t);
-          } else {
-            enqueue(t);
-          }
-        }
-      }
-    });
+    const mo = new MutationObserver(handleMutations);
     mo.observe(document.documentElement, {
       childList: true,
       subtree: true,
       characterData: true,
       attributes: true,
-      attributeFilter: ['href', 'src', 'value', 'onclick', 'data-src', 'data-original', 'data-lazy-src', 'data-link', 'data-url', 'data-href', 'data-share-url', 'data-shareurl', 'data-download-url', 'data-download-code', 'data-feedback-url', 'data-clipboard-text', 'data-clipboard', 'data-copy', 'data-copy-text']
+      attributeFilter: OBS_ATTRS
     });
   }
 
@@ -1783,7 +1820,15 @@
         const n = path[i];
         if (n && n.nodeType === 1 && n.hasAttribute && n.hasAttribute('data-ndx')) return;
       }
-      const a = e.target && e.target.closest ? e.target.closest('a[href]') : null;
+      let a = null;
+      if (path.length) {
+        for (let i = 0; i < path.length; i++) {
+          const n = path[i];
+          if (n && n.nodeType === 1 && n.matches && n.matches('a[href]')) { a = n; break; }
+        }
+      } else {
+        a = e.target && e.target.closest ? e.target.closest('a[href]') : null;
+      }
       if (!a || a.hasAttribute('download')) return;
       const href = a.getAttribute('href') || '';
       if (!href || /^javascript:/i.test(href)) return;
@@ -1807,7 +1852,16 @@
     document.addEventListener('click', function (e) {
       if (!getSetting('textLinkify')) return;
       if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
-      const a = e.target && e.target.closest ? e.target.closest('a[data-ndx="linkify"]') : null;
+      const path = e.composedPath ? e.composedPath() : [];
+      let a = null;
+      if (path.length) {
+        for (let i = 0; i < path.length; i++) {
+          const n = path[i];
+          if (n && n.nodeType === 1 && n.getAttribute && n.getAttribute('data-ndx') === 'linkify') { a = n; break; }
+        }
+      } else {
+        a = e.target && e.target.closest ? e.target.closest('a[data-ndx="linkify"]') : null;
+      }
       if (!a) return;
       const url = a.getAttribute('data-url');
       if (!url) return;
@@ -2374,7 +2428,7 @@
     const modal = el('div', 'ndx-modal');
     const content = el('div', 'ndx-about');
     content.innerHTML = [
-      '<div>版本 <b>' + SCRIPT_VERSION + '</b> · 开源整合版 · 适用于所有网页</div>',
+      '<div>版本 <b>' + SCRIPT_VERSION + '</b> · 作者 yjw · 适用于所有网页</div>',
       '<h4>🔗 网盘链接提取</h4><ul>',
       '<li>扫描正文 / 链接 / data-* / 剪贴板属性中的网盘链接，识别 20+ 家网盘</li>',
       '<li>混淆域名还原：<code>盘.度.com</code>、<code>pan 点 baidu 点 com</code>、<code>pa点点n.baid点点u.com</code></li>',
