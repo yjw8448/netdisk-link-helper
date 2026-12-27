@@ -1,9 +1,11 @@
 // ==UserScript==
 // @name         网盘链接与解压密码助手
-// @namespace    https://github.com/yjw-workbuddy/netdisk-link-extractor
-// @version      3.2.6
+// @namespace    https://github.com/yjw8448/netdisk-link-helper
+// @homepage      https://github.com/yjw8448/netdisk-link-helper
+// @license       AGPL-3.0-or-later
+// @version      3.2.7
 // @description  全网提取网盘链接与二维码地址并自动配提取码；按资源站点自动记录/复用解压密码；划词识别、打开即带码、网盘页自动填写并提交；百度网盘会员身份/视频加速。整合网盘智能识别助手、网盘自动填写访问码、百度网盘会员青春版、链接直跳助手（中转页直达）。
-// @author       yjw
+// @author       Open Source Contributors
 // @match        *://*/*
 // @grant        GM_getValue
 // @grant        GM_setValue
@@ -18,7 +20,7 @@
   'use strict';
 
   const TAG = '[ndx]';
-  const SCRIPT_VERSION = '3.2.5';
+  const SCRIPT_VERSION = '3.2.7';
   const MAX_FINDINGS = 300;
 
   // 网盘站点自身不运行，避免在自己的分享页重复弹面板
@@ -407,6 +409,26 @@
     return { text: out, map: map };
   }
 
+  // 省略域名的百度网盘分享路径：/s/1XXXXXXXXXXXXXXXXXXXXXX?pwd=xxxx
+  // 只认百度特征 ID（以 1 开头、18~32 位），避免把站内普通 /s/xxx 误判为网盘链接
+  const BARE_SHARE_RE = /(^|[\s"'<>（(,，:：])\/(s|share)\/(1[A-Za-z0-9_~-]{17,31})(?:(\?[A-Za-z0-9_=&%.-]*)|(#[A-Za-z0-9]+))?/gi;
+
+  function bareShareMatches(text) {
+    const out = [];
+    const re = new RegExp(BARE_SHARE_RE.source, 'gi');
+    let m;
+    while ((m = re.exec(text))) {
+      const start = m.index + m[1].length;
+      let url = 'https://pan.baidu.com/' + m[2] + '/' + m[3];
+      const q = m[4] || '';
+      const pm = q.match(/[?&](?:pwd|p|password|passcode)=([A-Za-z0-9]{3,8})/i);
+      if (pm) url += '?pwd=' + pm[1];
+      else if (m[5]) url += '#' + m[5].slice(1);
+      out.push({ start: start, end: m.index + m[0].length, url: url });
+    }
+    return out;
+  }
+
   function findLinksInText(text, depth) {
     depth = depth || 0;
     const out = [];
@@ -417,6 +439,14 @@
     let m;
     while ((m = re.exec(str))) {
       const res = resolveCandidate(m[0], depth);
+      if (res && !seen.has(res.url)) {
+        seen.add(res.url);
+        out.push(res);
+      }
+    }
+    const bare = bareShareMatches(str);
+    for (let i = 0; i < bare.length; i++) {
+      const res = resolveCandidate(bare[i].url, 0);
       if (res && !seen.has(res.url)) {
         seen.add(res.url);
         out.push(res);
@@ -500,12 +530,17 @@
     }
     if (!codes.length) return null;
     const bare = url.replace(/^https?:\/\//i, '');
+    const barePath = url.replace(/^https?:\/\/[^/]+/i, '');
     const idxFull = text.indexOf(url);
     const idxBare = text.indexOf(bare);
-    const idx = idxFull >= 0 ? idxFull : idxBare;
+    const idxPath = text.indexOf(barePath);
+    let idx = -1, linkLen = 0;
+    if (idxFull >= 0) { idx = idxFull; linkLen = url.length; }
+    if (idxBare > idx) { idx = idxBare; linkLen = bare.length; }
+    if (idxPath > idx) { idx = idxPath; linkLen = barePath.length; }
     if (idx < 0) return codes.length === 1 ? codes[0].code : null;
     const linkStart = idx;
-    const linkEnd = idx + (idxFull >= 0 ? url.length : bare.length);
+    const linkEnd = idx + linkLen;
     let best = null;
     let bestDist = Infinity;
     for (let i = 0; i < codes.length; i++) {
@@ -1246,6 +1281,16 @@
       if (start == null || lastMap == null) continue;
       out.push({ start: start, end: lastMap + 1, url: res.url });
     }
+    const bare = bareShareMatches(str);
+    for (let i = 0; i < bare.length; i++) {
+      const b = bare[i];
+      const start = norm.map[b.start];
+      const lastMap = norm.map[b.end - 1];
+      if (start == null || lastMap == null) continue;
+      const res = resolveCandidate(b.url, 0);
+      if (res) out.push({ start: start, end: lastMap + 1, url: res.url });
+    }
+    out.sort(function (a, b) { return a.start - b.start; });
     return out;
   }
 
@@ -1301,7 +1346,7 @@
     const text = tn.nodeValue;
     if (!text || text.length < 4) return;
     if (getSetting('unzipRecord')) rememberUnzip(text, location.href);
-    if (text.length < 10 || (text.indexOf('.') < 0 && text.indexOf('点') < 0 && text.indexOf('點') < 0)) return;
+    if (text.length < 10 || (text.indexOf('.') < 0 && text.indexOf('点') < 0 && text.indexOf('點') < 0 && !/\/s\/1[A-Za-z0-9_-]{6,}/.test(text))) return;
     if (lastText.get(tn) === text) return;
     lastText.set(tn, text);
     const links = findLinksInText(text, 0);
@@ -2428,10 +2473,11 @@
     const modal = el('div', 'ndx-modal');
     const content = el('div', 'ndx-about');
     content.innerHTML = [
-      '<div>版本 <b>' + SCRIPT_VERSION + '</b> · 作者 yjw · 适用于所有网页</div>',
+      '<div>版本 <b>' + SCRIPT_VERSION + '</b> · Open Source Contributors · 适用于所有网页</div>',
       '<h4>🔗 网盘链接提取</h4><ul>',
       '<li>扫描正文 / 链接 / data-* / 剪贴板属性中的网盘链接，识别 20+ 家网盘</li>',
       '<li>混淆域名还原：<code>盘.度.com</code>、<code>pan 点 baidu 点 com</code>、<code>pa点点n.baid点点u.com</code></li>',
+      '<li>省略域名的百度分享路径：<code>/s/1XXXX...?pwd=xxxx</code>（自动补全 pan.baidu.com）</li>',
       '<li>二维码离线解码（canvas / img，含反色），二维码旁生成可复制链接框</li>',
       '<li>SPA 内部跳转自动重扫；划词识别、F1 识别框、剪贴板读取</li>',
       '<li>面板可拖拽（标题栏 / 悬浮条），透明度可调，位置与透明度自动保存</li>',
@@ -3063,6 +3109,7 @@
       S('Twitter / X', /(^|\.)(twitter|x)\.com$/, { rewrite: { selector: 'a[href*="://t.co/"]', custom: (a) => { const t = String(a.innerText || '').replace(/[\u2026…]/g, '').trim(); return isHttpUrl(t) ? t : false; } } }),
       S('Facebook', /(^|\.)(facebook|fb)\.com$/, { rewrite: { selector: 'a[href*="l.facebook.com/l.php"]', param: 'u' }, jump: { param: 'u' } }),
       S('Instagram', /(^|\.)instagram\.com$/, { rewrite: { selector: '[href*="l.instagram.com/?u="]', param: 'u' }, jump: { param: 'u' } }),
+      S('夸克搜索', /(^|\.)s?quark\.cn$/, { jump: { path: '/search', param: 'wd' } }),
       S('YouTube', /(^|\.)youtube\.com$/, { rewrite: { selector: '[href*="youtube.com/redirect?event="]', param: 'q' }, jump: { path: '/redirect', param: 'q' } })
     ];
 
