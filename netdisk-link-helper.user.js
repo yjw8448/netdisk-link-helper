@@ -1,5 +1,5 @@
 // ==UserScript==
-// @name         网盘链接与解压密码助手
+// @name         网盘二维码助手
 // @namespace    https://github.com/yjw8448/netdisk-link-helper
 // @homepage      https://github.com/yjw8448/netdisk-link-helper
 // @license       AGPL-3.0-or-later
